@@ -1,0 +1,7 @@
+{
+  "watch": ["server.js", "SUHU MQTT", "GAS MQTT", "KOMPRESOR", "CHILLER MQTT", "PACKING MQTT", ".env"],
+  "ext": "js,json,env",
+  "ignore": ["node_modules", ".git"],
+  "signal": "SIGINT",
+  "delay": 1000
+}
