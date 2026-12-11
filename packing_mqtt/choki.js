@@ -2,13 +2,16 @@
 // satu topik, satu command
 // topic telegramnya satu (TOPIC_ID_CHOKI)
 
-const mqtt = require('mqtt');
+const { default: mqtt } = require("mqtt");
+const { pasangModul } = require("../alatModul");
 
+// Alamat broker MQTT diambil dari .env.
 const alamatBroker = process.env.MQTT_URL;
 
 // Data dianggap masih bagus selama 10 menit.
 const BATAS_DATA_LAMA = 10 * 60 * 1000;
 
+// Topik MQTT untuk counter choki.
 const topikMqtt = process.env.MQTT_TOPIK_CHOKI_LINE1;
 
 // Tiap topik dilewati sekali kalau pesan pertamanya retain.
@@ -24,7 +27,7 @@ let waktuData = null;
 const daftarCommand = [
   {
     name: 'laporan_counter_choki',
-    topic: 'choki',
+    labelTopik: 'choki',
     judul: 'LAPORAN COUNTER CHOKI',
   },
 ];
@@ -33,6 +36,7 @@ const daftarCommand = [
 // Fungsi kecil ditaruh dulu.
 // ==========================================================
 
+// Ubah angka counter jadi teks dengan pemisah ribuan.
 function formatCounter(nilai) {
   if (nilai === null || nilai === undefined) {
     return '-';
@@ -41,6 +45,7 @@ function formatCounter(nilai) {
   return Number.isFinite(angka) ? angka.toLocaleString('id-ID') : '-';
 }
 
+// Cek apakah data masih baru (belum lewat 10 menit).
 function dataMasihBerlaku() {
   if (waktuData == null) {
     return false;
@@ -48,6 +53,7 @@ function dataMasihBerlaku() {
   return Date.now() - waktuData <= BATAS_DATA_LAMA;
 }
 
+// Lewati pesan lama (retain) saat pertama kali menyambung.
 function lewatiDataLama(topik, packet) {
   const baruPertamaKali = sudahDibaca.has(topik) === false;
   sudahDibaca.add(topik);
@@ -127,9 +133,10 @@ if (!alamatBroker || !topikMqtt) {
 // Format laporan.
 // ==========================================================
 
+// Susun laporan counter choki.
 function laporanChoki(perintah) {
   if (dataMasihBerlaku() === false) {
-    return '⚠️ Data counter choki tidak ditemukan!';
+    return '⚠️ Data Choki tidak tersedia';
   }
 
   const nilaiCounter = formatCounter(dataChoki && dataChoki.COUNTER);
@@ -148,39 +155,17 @@ function laporanChoki(perintah) {
 // Pola pesan Telegram dan pengiriman.
 // ==========================================================
 
-for (const perintah of daftarCommand) {
-  const namaAman = perintah.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  perintah.polaCocok = new RegExp('^\\s*' + namaAman + '\\s*$');
-}
-
-async function jalankan(bot, chatId, topics, perintah, pesan) {
-  const topicTujuan = Number(topics.choki && topics.choki.id);
-  const topicAsal = Number(pesan.message_thread_id);
-
-  if (Number(pesan.chat.id) !== Number(chatId) || topicAsal !== topicTujuan) {
-    console.log(perintah.name + ' diabaikan · topic tidak sesuai');
-    return;
-  }
-
-  const isiPesan = laporanChoki(perintah);
-
-  try {
-    const pesanTerkirim = await bot.sendMessage(chatId, isiPesan, {
-      parse_mode: 'HTML',
-      message_thread_id: topicTujuan,
-    });
-    console.log('send berhasil · topic ' + topicTujuan + ' · id ' + pesanTerkirim.message_id);
-  } catch (err) {
-    console.log('send gagal · ' + perintah.name + ' · ' + (err.code || '') + ' ' + err.message);
-  }
-}
-
 // Dipanggil dari server.js saat bot start.
 module.exports = function pasangCommand({ bot, chatId, topics }) {
-  for (const perintah of daftarCommand) {
-    bot.onText(perintah.polaCocok, (pesan) => jalankan(bot, chatId, topics, perintah, pesan));
-  }
-  console.log('packing choki aktif · ' + daftarCommand.length + ' perintah terdaftar');
+  pasangModul({
+    bot,
+    chatId,
+    topics,
+    namaModul: 'packing choki',
+    labelTopik: 'choki',
+    daftarCommand,
+    buatLaporan: laporanChoki,
+  });
 };
 
 // Dipakai untuk tes dari terminal, bukan untuk bot.

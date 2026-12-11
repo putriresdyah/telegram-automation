@@ -1,25 +1,23 @@
-// packing biskuit lewat mqtt
-// empat topik jadi satu modul: line5, line2a, line2b, status proses
-// payload packing memakai array machines dari Node-RED
-// command memakai nama yang sama seperti laporan database
-// topic telegramnya satu (TOPIC_ID_BISKUIT)
-
+// Ambil library MQTT dan alat bantu modul.
 const mqtt = require('mqtt');
+const { pasangModul } = require('../alatModul');
 
+// Alamat broker MQTT diambil dari .env.
 const alamatBroker = process.env.MQTT_URL;
 
 // Data dianggap masih bagus selama 10 menit.
 // Node-RED kirim tiap beberapa detik, jadi batas ini aman.
 const BATAS_DATA_LAMA = 10 * 60 * 1000;
 
-const daftarTopik = {
+// Alamat topik MQTT tiap line dan status proses.
+const daftarTopikMqtt = {
   line5: process.env.MQTT_TOPIK_BISKUIT_LINE5,
   line2a: process.env.MQTT_TOPIK_BISKUIT_LINE2a,
   line2b: process.env.MQTT_TOPIK_BISKUIT_LINE2b,
   statusProses: process.env.MQTT_TOPIK_STATUSPROSES,
 };
 
-const daftarTopikAktif = Object.values(daftarTopik).filter(Boolean);
+const daftarTopikMqttAktif = Object.values(daftarTopikMqtt).filter(Boolean);
 
 // Tiap topik dilewati sekali kalau pesan pertamanya retain.
 const sudahDibaca = new Set();
@@ -54,27 +52,27 @@ let waktuData = {
 const daftarCommand = [
   {
     name: 'status_mesin_L5',
-    topic: 'biskuit',
+    labelTopik: 'biskuit',
     judul: 'STATUS MESIN BISCUIT LINE 5',
     jenis: 'line5',
   },
   {
     name: 'status_mesin_L2a',
-    topic: 'biskuit',
+    labelTopik: 'biskuit',
     judul: 'STATUS MESIN PACKING L2A',
     subjudul: '⚙️ Mesin Bungkus',
     jenis: 'line2a',
   },
   {
     name: 'status_mesin_L2b',
-    topic: 'biskuit',
+    labelTopik: 'biskuit',
     judul: 'STATUS MESIN PACKING L2B',
     subjudul: '⚙️ Mesin Bungkus / MALCOK',
     jenis: 'line2b',
   },
   {
     name: 'status_oven&moulding',
-    topic: 'biskuit',
+    labelTopik: 'biskuit',
     judul: 'STATUS MESIN PROSES',
     subjudul: '⚙️ Area Moulding & Oven',
     jenis: 'statusProses',
@@ -86,11 +84,13 @@ const daftarCommand = [
 // Yang dipanggil ditulis lebih dulu, baru yang memanggil.
 // ==========================================================
 
+// Pastikan nilai jadi angka, kalau tidak valid pakai 0.
 function angkaAman(nilai) {
   const angka = Number(nilai);
   return Number.isFinite(angka) ? angka : 0;
 }
 
+// Ubah angka jadi teks dengan jumlah desimal tertentu.
 function formatAngka(nilai, minDesimal, maksDesimal) {
   const angka = Number(nilai);
   if (!Number.isFinite(angka)) {
@@ -102,26 +102,37 @@ function formatAngka(nilai, minDesimal, maksDesimal) {
   });
 }
 
+// Format jam dengan 2 angka desimal.
 function formatJam(nilai) {
   return formatAngka(nilai, 2, 2);
 }
 
+// Format counter dengan pemisah ribuan.
 function formatCounter(nilai) {
   return angkaAman(nilai).toLocaleString('id-ID');
 }
 
+// Cek apakah nilai menunjukkan mesin menyala.
+function statusNyala(nilai) {
+  if (nilai === true || nilai === 1) return true;
+  if (nilai === false || nilai === 0 || nilai == null) return false;
+
+  const teks = String(nilai).trim().toUpperCase();
+  return teks === '1' || teks === 'TRUE' || teks === 'ON' ||
+    teks === 'RUN' || teks === 'RUNNING' || teks === 'NYALA';
+}
+
+// Teks status nyala/mati untuk mesin.
 function labelNyala(nilai) {
-  if (nilai === true) return '🟢 Nyala';
-  if (nilai === false) return '🔴 Mati';
-  return '⚪ -';
+  return statusNyala(nilai) ? '🟢 Nyala' : '🔴 Mati';
 }
 
+// Teks status running/stop untuk mesin.
 function labelRunning(nilai) {
-  if (nilai === true) return '🟢 Running';
-  if (nilai === false) return '🔴 Stop';
-  return '⚪ -';
+  return statusNyala(nilai) ? '🟢 Running' : '🔴 Stop';
 }
 
+// Nama line yang enak dibaca.
 function namaJenis(jenis) {
   if (jenis === 'line5') return 'Line 5';
   if (jenis === 'line2a') return 'Line 2A';
@@ -129,6 +140,7 @@ function namaJenis(jenis) {
   return 'Status Proses';
 }
 
+// Susun daftar nama mesin sesuai line.
 function daftarMesin(jenis) {
   const daftar = [];
 
@@ -152,14 +164,17 @@ function daftarMesin(jenis) {
   return daftar;
 }
 
+// Ambil status mesin dari data yang tersimpan.
 function ambilStatus(jenis, mesin) {
   return dataMesin[jenis]['status_' + mesin];
 }
 
+// Ambil durasi jam mesin dari data yang tersimpan.
 function ambilJam(jenis, mesin) {
   return dataMesin[jenis]['time_' + mesin];
 }
 
+// Cek apakah data masih baru (belum lewat 10 menit).
 function dataMasihBerlaku(jenis) {
   const waktuPakai = waktuData[jenis];
   if (waktuPakai == null) {
@@ -168,8 +183,9 @@ function dataMasihBerlaku(jenis) {
   return Date.now() - waktuPakai <= BATAS_DATA_LAMA;
 }
 
+// Cari bagian data dari topik MQTT yang masuk.
 function cariJenis(topik) {
-  for (const [jenis, alamat] of Object.entries(daftarTopik)) {
+  for (const [jenis, alamat] of Object.entries(daftarTopikMqtt)) {
     if (alamat === topik) {
       return jenis;
     }
@@ -190,6 +206,7 @@ function lewatiDataLama(topik, packet) {
   return false;
 }
 
+// Ringkasan singkat data mesin untuk log.
 function ringkasanMesin(jenis) {
   const data = dataMesin[jenis] || {};
 
@@ -204,6 +221,7 @@ function ringkasanMesin(jenis) {
     ' | renceng B ' + formatCounter(data.counter_renceng_legB);
 }
 
+// Ringkasan singkat status proses untuk log.
 function ringkasanProses() {
   const data = dataProses || {};
   return 'lam ' + labelRunning(data.Status_Lam) +
@@ -273,6 +291,7 @@ function simpanDataMesin(jenis, isi) {
   }
 }
 
+// Simpan data status proses paling baru.
 function simpanProses(isi) {
   const teks = isi.toString().trim();
 
@@ -301,11 +320,11 @@ function hubungkanMqtt() {
   klienMqtt.on('connect', () => {
     console.log('mqtt biskuit terhubung');
 
-    klienMqtt.subscribe(daftarTopikAktif, (err) => {
+    klienMqtt.subscribe(daftarTopikMqttAktif, (err) => {
       if (err) {
         console.log('gagal berlangganan biskuit: ' + err.message);
       } else {
-        console.log('biskuit mendengarkan: ' + daftarTopikAktif.join(', '));
+        console.log('biskuit mendengarkan: ' + daftarTopikMqttAktif.join(', '));
       }
     });
   });
@@ -333,7 +352,8 @@ function hubungkanMqtt() {
   });
 }
 
-if (!alamatBroker || daftarTopikAktif.length === 0) {
+// Kalau alamat/topik belum diisi, jangan nyambung ke MQTT.
+if (!alamatBroker || daftarTopikMqttAktif.length === 0) {
   console.log('topik packing biskuit belum diisi · perintah tetap aktif, data kosong');
 } else {
   hubungkanMqtt();
@@ -343,13 +363,15 @@ if (!alamatBroker || daftarTopikAktif.length === 0) {
 // Format laporan.
 // ==========================================================
 
+// Pesan kalau data line belum tersedia.
 function pesanTidakTersedia(jenis) {
-  if (jenis === 'line5') return '⚠️ Data mesin L5 tidak ditemukan!';
-  if (jenis === 'line2a') return '⚠️ Data mesin L2A tidak ditemukan atau kosong!';
-  if (jenis === 'line2b') return '⚠️ Data mesin L2B / MALCOK tidak ditemukan atau kosong!';
-  return '⚠️ Data mesin Status Proses Oven dan Moulding tidak ditemukan!';
+  if (jenis === 'line5') return '⚠️ Data Biskuit L5 tidak tersedia';
+  if (jenis === 'line2a') return '⚠️ Data Biskuit L2A tidak tersedia';
+  if (jenis === 'line2b') return '⚠️ Data Biskuit L2B / MALCOK tidak tersedia';
+  return '⚠️ Data Biskuit Status Proses Oven dan Moulding tidak tersedia';
 }
 
+// Susun laporan status mesin per line.
 function laporanMesin(perintah) {
   const baris = [
     '🏭 MAYORA | MONITORING MESIN',
@@ -399,6 +421,7 @@ function laporanMesin(perintah) {
   return baris.join('\n');
 }
 
+// Susun laporan status proses oven dan moulding.
 function laporanProses(perintah) {
   const data = dataProses || {};
 
@@ -424,6 +447,7 @@ function laporanProses(perintah) {
   ].join('\n');
 }
 
+// Pilih laporan sesuai perintah yang diketik.
 function laporanBiskuit(perintah) {
   if (dataMasihBerlaku(perintah.jenis) === false) {
     return pesanTidakTersedia(perintah.jenis);
@@ -441,39 +465,17 @@ function laporanBiskuit(perintah) {
 
 // Tanpa slash, huruf harus persis.
 // /status_mesin_L5 dan STATUS_MESIN_L5 tidak dijawab.
-for (const perintah of daftarCommand) {
-  const namaAman = perintah.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  perintah.polaCocok = new RegExp('^\\s*' + namaAman + '\\s*$');
-}
-
-async function jalankan(bot, chatId, topics, perintah, pesan) {
-  const topicTujuan = Number(topics.biskuit && topics.biskuit.id);
-  const topicAsal = Number(pesan.message_thread_id);
-
-  if (Number(pesan.chat.id) !== Number(chatId) || topicAsal !== topicTujuan) {
-    console.log(perintah.name + ' diabaikan · topic tidak sesuai');
-    return;
-  }
-
-  const isiPesan = laporanBiskuit(perintah);
-
-  try {
-    const pesanTerkirim = await bot.sendMessage(chatId, isiPesan, {
-      parse_mode: 'HTML',
-      message_thread_id: topicTujuan,
-    });
-    console.log('send berhasil · topic ' + topicTujuan + ' · id ' + pesanTerkirim.message_id);
-  } catch (err) {
-    console.log('send gagal · ' + perintah.name + ' · ' + (err.code || '') + ' ' + err.message);
-  }
-}
-
 // Dipanggil dari server.js saat bot start.
 module.exports = function pasangCommand({ bot, chatId, topics }) {
-  for (const perintah of daftarCommand) {
-    bot.onText(perintah.polaCocok, (pesan) => jalankan(bot, chatId, topics, perintah, pesan));
-  }
-  console.log('packing biskuit aktif · ' + daftarCommand.length + ' perintah terdaftar');
+  pasangModul({
+    bot,
+    chatId,
+    topics,
+    namaModul: 'packing biskuit',
+    labelTopik: 'biskuit',
+    daftarCommand,
+    buatLaporan: laporanBiskuit,
+  });
 };
 
 // Dipakai untuk tes dari terminal, bukan untuk bot.

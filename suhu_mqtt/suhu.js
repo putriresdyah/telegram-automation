@@ -2,8 +2,11 @@
 // datanya dikirim Node-RED ke broker, lalu dibaca bot ini
 // bot cuma menyimpan pesan paling baru, bukan mengambil dari database
 
+// Ambil library MQTT dan alat bantu modul.
 const mqtt = require('mqtt');
+const { pasangModul } = require('../alatModul');
 
+// Alamat broker MQTT diambil dari .env.
 const alamatBroker = process.env.MQTT_URL;
 
 // Alamat topik dibaca dari .env.
@@ -22,26 +25,26 @@ const topikAktif = Object.values(daftarTopikMqtt).filter(Boolean);
 // topic = topic Telegram tujuannya
 // judul = tulisan di dalam pesan
 const daftarCommand = [
-    {
-        name: 'mixer_vertikal',
-        topic: 'suhu',
-        judul: 'MIXER VERTIKAL-MALKIST CK',
-    },
-    {
-        name: 'malkist_line_2b',
-        topic: 'suhu',
-        judul: 'PACKING MALKIST LINE 2B',
-    },
-    {
-        name: 'packing_tcw_line7',
-        topic: 'suhu',
-        judul: 'PACKING TCW LINE 7',
-    },
-    {
-        name: 'oven_panel_line5',
-        topic: 'suhu',
-        judul: 'OVEN PANEL LINE 5',
-    },
+  {
+    name: 'mixer_vertikal',
+    labelTopik: 'suhu',
+    judul: 'MIXER VERTIKAL-MALKIST CK',
+  },
+  {
+    name: 'malkist_line_2b',
+    labelTopik: 'suhu',
+    judul: 'PACKING MALKIST LINE 2B',
+  },
+  {
+    name: 'packing_tcw_line7',
+    labelTopik: 'suhu',
+    judul: 'PACKING TCW LINE 7',
+  },
+  {
+    name: 'oven_panel_line5',
+    labelTopik: 'suhu',
+    judul: 'OVEN PANEL LINE 5',
+  },
 ];
 
 // Tempat menyimpan data paling baru.
@@ -53,6 +56,7 @@ let dataTerakhir = {};
 // Yang dipanggil ditulis lebih dulu, baru yang memanggil.
 // ==========================================================
 
+// Ubah nilai jadi angka 2 desimal, atau '-' kalau tidak valid.
 function formatAngka(nilai) {
   const angka = Number(nilai);
   return Number.isFinite(angka) ? angka.toFixed(2) : '-';
@@ -97,7 +101,6 @@ function simpanData(kunci, teks) {
       rh: null,
       suhu: angkaPolos,
       status: true,
-      waktu: Date.now(),
     };
 
     if (kotakMasihKosong === true) {
@@ -162,6 +165,7 @@ function hubungkanMqtt() {
   });
 }
 
+// Kalau alamat/topik belum diisi, jangan nyambung ke MQTT.
 if (!alamatBroker || topikAktif.length === 0) {
   console.log('topik suhu belum diisi · perintah tetap aktif, data kosong');
 } else {
@@ -170,94 +174,52 @@ if (!alamatBroker || topikAktif.length === 0) {
 
 // Susun pesan laporan dari data paling baru.
 async function laporanMixer(perintah) {
-    const dataDipilih = dataTerakhir[perintah.name];
+  const dataDipilih = dataTerakhir[perintah.name];
 
-    // Belum pernah ada pesan, jangan tampilkan angka 0.
-    if (dataDipilih == null) {
-      return [
-        '🏭 MONITORING SUHU & KELEMBAPAN',
-        `📊 ${perintah.judul}`,
-        '━━━━━━━━━━━━━━',
-        'Menunggu data dari MQTT...',
-      ].join('\n');
-    }
+  // Belum ada data, atau Node-RED bilang sudah > 10 menit tidak kirim data.
+  if (dataDipilih == null || dataDipilih.status === false) {
+    return `⚠️ Data Suhu ${perintah.judul} tidak tersedia`;
+  }
 
-    // Node-RED bilang sudah > 10 menit tidak kirim data.
-    if (dataDipilih.status === false) {
-      return [
-        '🏭 MONITORING SUHU & KELEMBAPAN',
-        `📊 ${perintah.judul}`,
-        '━━━━━━━━━━━━━━',
-        '⚠️ Tidak ada data masuk > 10 menit',
-        'Cek Node-RED / koneksi MQTT.',
-      ].join('\n');
-    }
-
-    // Oven cuma kirim temperatur, jadi baris RH tidak ditampilkan.
-    if (dataDipilih.rh == null && dataDipilih.suhu != null) {
-      return [
-        '🏭 MONITORING SUHU & KELEMBAPAN',
-        `📊 ${perintah.judul}`,
-        '━━━━━━━━━━━━━━',
-        `🌡️ Temperatur: ${formatAngka(dataDipilih.suhu)} °C`,
-      ].join('\n');
-    }
-
+  // Oven cuma kirim temperatur, jadi baris RH tidak ditampilkan.
+  if (dataDipilih.rh == null && dataDipilih.suhu != null) {
     return [
-        '🏭 MONITORING SUHU & KELEMBAPAN',
-        `📊 ${perintah.judul}`,
-        '━━━━━━━━━━━━━━',
-        `💧 RH: ${formatAngka(dataDipilih.rh)} %`,
-        `🌡️ Temperatur: ${formatAngka(dataDipilih.suhu)} °C`,
+      '🏭 MONITORING SUHU & KELEMBAPAN',
+      `📊 ${perintah.judul}`,
+      '━━━━━━━━━━━━━━',
+      `🌡️ Temperatur: ${formatAngka(dataDipilih.suhu)} °C`,
     ].join('\n');
+  }
+
+  return [
+    '🏭 MONITORING SUHU & KELEMBAPAN',
+    `📊 ${perintah.judul}`,
+    '━━━━━━━━━━━━━━',
+    `💧 RH: ${formatAngka(dataDipilih.rh)} %`,
+    `🌡️ Temperatur: ${formatAngka(dataDipilih.suhu)} °C`,
+  ].join('\n');
 }
 
 // ==========================================================
-// Pola pesan Telegram dan pengiriman.
+// Pasang perintah ke Telegram.
 // ==========================================================
-
-// Pola pesan Telegram.
-// Tanpa slash, dan huruf harus persis.
-// /mixer_vertikal atau MIXER_VERTIKAL tidak dijawab.
-for (const perintah of daftarCommand) {
-    const namaAman = perintah.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    perintah.polaCocok = new RegExp('^\\s*' + namaAman + '\\s*$');
-}
-
-async function jalankan(bot, chatId, topics, perintah, pesan) {
-    const topicTujuan = Number(topics[perintah.topic] && topics[perintah.topic].id);
-    const topicAsal = Number(pesan.message_thread_id);
-
-    // Pesan dari grup lain atau topic lain tidak dikirim.
-    if (Number(pesan.chat.id) !== Number(chatId) || topicAsal !== topicTujuan) {
-        console.log(perintah.name + ' diabaikan · topic tidak sesuai');
-        return;
-    }
-
-    const isiPesan = await laporanMixer(perintah);
-
-    try {
-        const pesanTerkirim = await bot.sendMessage(chatId, isiPesan, {
-            parse_mode: 'HTML',
-            message_thread_id: topicTujuan,
-        });
-        console.log('send berhasil · topic ' + topicTujuan + ' · id ' + pesanTerkirim.message_id);
-    } catch (err) {
-        console.log('send gagal · ' + perintah.name + ' · ' + (err.code || '') + ' ' + err.message);
-    }
-}
 
 // Dipanggil dari server.js saat bot start.
 module.exports = function pasangCommand({ bot, chatId, topics }) {
-    for (const perintah of daftarCommand) {
-        bot.onText(perintah.polaCocok, (pesan) => jalankan(bot, chatId, topics, perintah, pesan));
-    }
-    console.log('suhu aktif · ' + daftarCommand.length + ' perintah terdaftar');
+  pasangModul({
+    bot,
+    chatId,
+    topics,
+    namaModul: 'suhu',
+    labelTopik: 'suhu',
+    daftarCommand,
+    buatLaporan: laporanMixer,
+  });
 };
 
 // Dipakai untuk tes dari terminal, bukan untuk bot.
 module.exports._internal = {
-    daftarCommand,
-    laporanMixer,
-    getDataTerakhir: () => dataTerakhir,
+  daftarCommand,
+  laporanMixer,
+  getDataTerakhir: () => dataTerakhir,
 };

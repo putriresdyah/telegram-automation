@@ -1,15 +1,10 @@
-// data chiller lewat mqtt
-// topic telegramnya satu (TOPIC_ID_CHILLER)
-// tiap mesin punya format laporan sendiri-sendiri
-
+// Ambil library MQTT dan alat bantu modul.
 const mqtt = require('mqtt');
+const { pasangModul } = require('../alatModul');
 
+// Alamat broker MQTT dan batas umur data (10 menit).
 const alamatBroker = process.env.MQTT_URL;
-
-// Data dianggap masih bagus selama 10 menit.
-// Node-RED kirim tiap beberapa detik, jadi batas ini aman.
 const BATAS_DATA_LAMA = 10 * 60 * 1000;
-
 // Daftar command.
 // name      = kata yang diketik di Telegram
 // judul     = tulisan di kepala laporan
@@ -17,47 +12,40 @@ const BATAS_DATA_LAMA = 10 * 60 * 1000;
 // topikMqtt = alamat data yang dikirim Node-RED
 // jenis     = pilihan format laporan
 const daftarCommand = [
-    {
-        name: 'chiller_1200tr',
-        judul: 'CHILLER 1200 TR',
-        namaLine: 'Chiller 1200 TR',
-        topikMqtt: process.env.MQTT_TOPIK_CHILLER_1200tr,
-        jenis: '1200',
-    },
-    {
-        name: 'chiller_80tr1',
-        judul: 'CHILLER 80TR 1',
-        namaLine: 'Chiller 80TR 1',
-        topikMqtt: process.env.MQTT_TOPIK_CHILLER1_80tr,
-        jenis: '80tr',
-    },
-    {
-        name: 'chiller_80tr2',
-        judul: 'CHILLER 80TR 2',
-        namaLine: 'Chiller 80tr 2',
-        topikMqtt: process.env.MQTT_TOPIK_CHILLER2_80tr,
-        jenis: '80tr',
-    },
+  {
+    name: 'chiller_1200tr',
+    judul: 'CHILLER 1200 TR',
+    namaLine: 'Chiller 1200 TR',
+    topikMqtt: process.env.MQTT_TOPIK_CHILLER_1200tr,
+    jenis: '1200',
+  },
+  {
+    name: 'chiller_80tr1',
+    judul: 'CHILLER 80TR 1',
+    namaLine: 'Chiller 80TR 1',
+    topikMqtt: process.env.MQTT_TOPIK_CHILLER1_80tr,
+    jenis: '80tr',
+  },
+  {
+    name: 'chiller_80tr2',
+    judul: 'CHILLER 80TR 2',
+    namaLine: 'Chiller 80tr 2',
+    topikMqtt: process.env.MQTT_TOPIK_CHILLER2_80tr,
+    jenis: '80tr',
+  },
 ];
 
-// Tempat menyimpan data paling baru.
-// Isinya json asli dari MQTT, ditambah waktu saat pesan diterima.
+// Tempat menyimpan data terakhir tiap chiller.
 let dataTerakhir = {};
-
 // Catatan topik yang sudah pernah dibaca bot.
 // Ini supaya pesan lama dari broker tidak dipakai berulang.
 const sudahDibaca = new Set();
-
 // Topik yang benar-benar diisi di .env
 const daftarTopikMqtt = daftarCommand
-    .map((perintah) => perintah.topikMqtt)
-    .filter(Boolean);
+  .map((perintah) => perintah.topikMqtt)
+  .filter(Boolean);
 
-// ==========================================================
-// Fungsi kecil ditaruh dulu.
-// Yang dipanggil ditulis lebih dulu, baru yang memanggil.
-// ==========================================================
-
+// Bulatkan angka jam jadi teks bulat.
 function formatJam(nilai) {
   const angka = Number(nilai);
   if (!Number.isFinite(angka)) {
@@ -65,7 +53,7 @@ function formatJam(nilai) {
   }
   return String(Math.round(angka));
 }
-
+// Ubah angka jadi teks dengan jumlah desimal tertentu.
 function formatAngka(nilai, minDesimal, maksDesimal) {
   const angka = Number(nilai);
   if (!Number.isFinite(angka)) {
@@ -76,13 +64,11 @@ function formatAngka(nilai, minDesimal, maksDesimal) {
     maximumFractionDigits: maksDesimal,
   });
 }
-
 // Cari command yang topik MQTT-nya sama dengan pesan yang masuk.
 function cariPerintah(topik) {
   const ketemu = daftarCommand.find((item) => item.topikMqtt === topik);
   return ketemu == null ? null : ketemu;
 }
-
 // Saat bot baru menyambung, broker mengirim pesan lama (retain).
 // Pesan itu dilewati sekali saja untuk setiap topik.
 function lewatiDataLama(topik, packet) {
@@ -132,7 +118,6 @@ function simpanData(perintah, isi) {
     console.log('pesan chiller tidak valid: ' + isi.toString());
   }
 }
-
 // Node-RED kirim waktu dengan dua bentuk:
 // 2026-11-24T08:54:41.025Z  -> sudah dikenal JavaScript
 // 24/11/2026 15:54:42       -> waktu WIB, diubah dulu
@@ -225,16 +210,16 @@ function hubungkanMqtt() {
   });
 }
 
+// Kalau alamat/topik belum diisi, jangan nyambung ke MQTT.
 if (!alamatBroker || daftarTopikMqtt.length === 0) {
   console.log('topik chiller belum diisi · perintah tetap aktif, data kosong');
 } else {
   hubungkanMqtt();
 }
-
 // ==========================================================
 // Format laporan.
 // ==========================================================
-
+// Format laporan Chiller 1200 TR.
 function laporan1200(perintah, data) {
   const statusMesin = data.unit_running === true
     ? '🟢 Nyala (RUNNING)'
@@ -272,6 +257,7 @@ function laporan1200(perintah, data) {
   ].join('\n');
 }
 
+// Format laporan Chiller 80 TR.
 function laporan80tr(perintah, data) {
   const statusMesin = data.on_off === 1
     ? '🟢 Nyala (ON)'
@@ -297,6 +283,7 @@ function laporan80tr(perintah, data) {
   ].join('\n');
 }
 
+// Pilih format laporan sesuai jenis chiller.
 function laporanChiller(perintah, dataDipilih) {
   dataDipilih = dataDipilih || dataTerakhir[perintah.name];
 
@@ -314,44 +301,17 @@ function laporanChiller(perintah, dataDipilih) {
 // ==========================================================
 // Pola pesan Telegram dan pengiriman.
 // ==========================================================
-
-// Pola pesan Telegram.
-// Tanpa slash, dan huruf harus persis.
-// /chiller_1200tr atau CHILLER_1200TR tidak dijawab.
-for (const perintah of daftarCommand) {
-    const namaAman = perintah.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    perintah.polaCocok = new RegExp('^\\s*' + namaAman + '\\s*$');
-}
-
-async function jalankan(bot, chatId, topics, perintah, pesan) {
-    const topicTujuan = Number(topics.chiller && topics.chiller.id);
-    const topicAsal = Number(pesan.message_thread_id);
-
-    // Pesan dari grup lain atau topic lain tidak dikirim.
-    if (Number(pesan.chat.id) !== Number(chatId) || topicAsal !== topicTujuan) {
-        console.log(perintah.name + ' diabaikan · topic tidak sesuai');
-        return;
-    }
-
-    const isiPesan = laporanChiller(perintah);
-
-    try {
-        const pesanTerkirim = await bot.sendMessage(chatId, isiPesan, {
-            parse_mode: 'HTML',
-            message_thread_id: topicTujuan,
-        });
-        console.log('send berhasil · topic ' + topicTujuan + ' · id ' + pesanTerkirim.message_id);
-    } catch (err) {
-        console.log('send gagal · ' + perintah.name + ' · ' + (err.code || '') + ' ' + err.message);
-    }
-}
-
 // Dipanggil dari server.js saat bot start.
 module.exports = function pasangCommand({ bot, chatId, topics }) {
-    for (const perintah of daftarCommand) {
-        bot.onText(perintah.polaCocok, (pesan) => jalankan(bot, chatId, topics, perintah, pesan));
-    }
-    console.log('chiller aktif · ' + daftarCommand.length + ' perintah terdaftar');
+  pasangModul({
+    bot,
+    chatId,
+    topics,
+    namaModul: 'chiller',
+    labelTopik: 'chiller',
+    daftarCommand,
+    buatLaporan: laporanChiller,
+  });
 };
 
 // Dipakai untuk tes dari terminal, bukan untuk bot.

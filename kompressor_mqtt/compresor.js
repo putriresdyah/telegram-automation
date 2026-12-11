@@ -2,8 +2,11 @@
 // topic telegramnya satu (TOPIC_ID_KOMPRESSOR)
 // tiap mesin punya format laporan sendiri-sendiri
 
+// Ambil library MQTT dan alat bantu modul.
 const mqtt = require('mqtt');
+const { pasangModul } = require('../alatModul');
 
+// Alamat broker MQTT diambil dari .env.
 const alamatBroker = process.env.MQTT_URL;
 
 // Data dianggap masih bagus selama 10 menit.
@@ -17,41 +20,41 @@ const BATAS_DATA_LAMA = 10 * 60 * 1000;
 // topikMqtt = alamat data yang dikirim Node-RED
 // jenis     = pilihan format laporan
 const daftarCommand = [
-    {
-        name: 'ingersol',
-        judul: 'INGERSOL',
-        namaLine: 'Ingersol',
-        topikMqtt: process.env.MQTT_TOPIK_INGERSOL,
-        jenis: 'ingersol',
-    },
-    {
-        name: 'atlas_copco_cu',
-        judul: 'ATLAS COPCO CU',
-        namaLine: 'Atlas Copco CU',
-        topikMqtt: process.env.MQTT_TOPIK_ATLAS_COPCO_CU,
-        jenis: 'atlasCu',
-    },
-    {
-        name: 'atlas_copco_lt3',
-        judul: 'ATLAS COPCO LT3',
-        namaLine: 'Atlas Copco LT3',
-        topikMqtt: process.env.MQTT_TOPIK_ATLAS_COPCO_LT3,
-        jenis: 'atlasLt3',
-    },
-    {
-        name: 'kaeser1_lt3',
-        judul: 'KAESER 1 LT.3',
-        namaLine: 'Kaeser 1 LT.3',
-        topikMqtt: process.env['MQTT_TOPIK_KAISER1_LT.3'],
-        jenis: 'kaeser',
-    },
-    {
-        name: 'kaeser2_lt3',
-        judul: 'KAESER 2 LT.3',
-        namaLine: 'Kaeser 2 LT.3',
-        topikMqtt: process.env['MQTT_TOPIK_KAISER2_LT.3'],
-        jenis: 'kaeser',
-    },
+  {
+    name: 'ingersol',
+    judul: 'INGERSOL',
+    namaLine: 'Ingersol',
+    topikMqtt: process.env.MQTT_TOPIK_INGERSOL,
+    jenis: 'ingersol',
+  },
+  {
+    name: 'atlas_copco_cu',
+    judul: 'ATLAS COPCO CU',
+    namaLine: 'Atlas Copco CU',
+    topikMqtt: process.env.MQTT_TOPIK_ATLAS_COPCO_CU,
+    jenis: 'atlasCu',
+  },
+  {
+    name: 'atlas_copco_lt3',
+    judul: 'ATLAS COPCO LT3',
+    namaLine: 'Atlas Copco LT3',
+    topikMqtt: process.env.MQTT_TOPIK_ATLAS_COPCO_LT3,
+    jenis: 'atlasLt3',
+  },
+  {
+    name: 'kaeser1_lt3',
+    judul: 'KAESER 1 LT.3',
+    namaLine: 'Kaeser 1 LT.3',
+    topikMqtt: process.env['MQTT_TOPIK_KAISER1_LT.3'],
+    jenis: 'kaeser',
+  },
+  {
+    name: 'kaeser2_lt3',
+    judul: 'KAESER 2 LT.3',
+    namaLine: 'Kaeser 2 LT.3',
+    topikMqtt: process.env['MQTT_TOPIK_KAISER2_LT.3'],
+    jenis: 'kaeser',
+  },
 ];
 
 // Tempat menyimpan data paling baru.
@@ -64,14 +67,15 @@ const sudahDibaca = new Set();
 
 // Topik yang benar-benar diisi di .env
 const daftarTopikMqtt = daftarCommand
-    .map((perintah) => perintah.topikMqtt)
-    .filter(Boolean);
+  .map((perintah) => perintah.topikMqtt)
+  .filter(Boolean);
 
 // ==========================================================
 // Fungsi kecil ditaruh dulu.
 // Yang dipanggil ditulis lebih dulu, baru yang memanggil.
 // ==========================================================
 
+// Bulatkan angka jam jadi teks bulat.
 function formatJam(nilai) {
   const angka = Number(nilai);
   if (!Number.isFinite(angka)) {
@@ -80,6 +84,7 @@ function formatJam(nilai) {
   return String(Math.round(angka));
 }
 
+// Ubah angka jadi teks dengan jumlah desimal tertentu.
 function formatAngka(nilai, minDesimal, maksDesimal) {
   const angka = Number(nilai);
   if (!Number.isFinite(angka)) {
@@ -113,7 +118,7 @@ function lewatiDataLama(topik, packet) {
 // Ringkasan singkat untuk log di terminal.
 function ringkasanData(data) {
   return formatAngka(data.discharge_pressure, 0, 1) + ' Bar | ' +
-         formatAngka(data.discharge_temp, 0, 1) + ' °C';
+    formatAngka(data.discharge_temp, 0, 1) + ' °C';
 }
 
 // Simpan data terakhir ke kotak milik command itu.
@@ -234,6 +239,7 @@ function hubungkanMqtt() {
   });
 }
 
+// Kalau alamat/topik belum diisi, jangan nyambung ke MQTT.
 if (!alamatBroker || daftarTopikMqtt.length === 0) {
   console.log('topik kompresor belum diisi · perintah tetap aktif, data kosong');
 } else {
@@ -244,6 +250,7 @@ if (!alamatBroker || daftarTopikMqtt.length === 0) {
 // Format laporan tiap mesin.
 // ==========================================================
 
+// Format laporan khusus mesin Ingersol.
 function laporanIngersol(perintah, data) {
   return [
     `🏭 <b>STATUS KOMPRESOR ${perintah.judul}</b>`,
@@ -267,6 +274,7 @@ function laporanIngersol(perintah, data) {
   ].join('\n');
 }
 
+// Format laporan khusus Atlas Copco CU.
 function laporanAtlasCu(perintah, data) {
   const statusMesin = data.status_mesin || 'Tidak diketahui';
 
@@ -290,6 +298,7 @@ function laporanAtlasCu(perintah, data) {
   ].join('\n');
 }
 
+// Format laporan khusus Atlas Copco LT3.
 function laporanAtlasLt3(perintah, data) {
   const statusMesin = String(data.machine_status || 'Tidak diketahui').toUpperCase();
   const ringkasanAlarm = data.alarm_summary || {};
@@ -320,6 +329,7 @@ function laporanAtlasLt3(perintah, data) {
   ].join('\n');
 }
 
+// Format laporan khusus mesin Kaeser.
 function laporanKaeser(perintah, data) {
   const statusMesin = data.status || 'Tidak diketahui';
 
@@ -347,12 +357,13 @@ function laporanKaeser(perintah, data) {
   ].join('\n');
 }
 
+// Pilih format laporan sesuai jenis mesin.
 function laporanKompresor(perintah, dataDipilih) {
   dataDipilih = dataDipilih || dataTerakhir[perintah.name];
 
   // Belum ada data atau sudah terlalu lama -> pesan singkat saja.
   if (dataDipilih == null || dataMasihBerlaku(dataDipilih) === false) {
-    return `⚠️ Data ${perintah.namaLine} tidak tersedia`;
+    return `⚠️ Data Kompresor ${perintah.namaLine} tidak tersedia`;
   }
 
   // Format laporan dipilih berdasarkan jenis mesin.
@@ -372,43 +383,17 @@ function laporanKompresor(perintah, dataDipilih) {
 // Pola pesan Telegram dan pengiriman.
 // ==========================================================
 
-// Pola pesan Telegram.
-// Tanpa slash, dan huruf harus persis.
-// /ingersol atau INGERSOL tidak dijawab.
-for (const perintah of daftarCommand) {
-    const namaAman = perintah.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    perintah.polaCocok = new RegExp('^\\s*' + namaAman + '\\s*$');
-}
-
-async function jalankan(bot, chatId, topics, perintah, pesan) {
-    const topicTujuan = Number(topics.kompresor && topics.kompresor.id);
-    const topicAsal = Number(pesan.message_thread_id);
-
-    // Pesan dari grup lain atau topic lain tidak dikirim.
-    if (Number(pesan.chat.id) !== Number(chatId) || topicAsal !== topicTujuan) {
-        console.log(perintah.name + ' diabaikan · topic tidak sesuai');
-        return;
-    }
-
-    const isiPesan = laporanKompresor(perintah);
-
-    try {
-        const pesanTerkirim = await bot.sendMessage(chatId, isiPesan, {
-            parse_mode: 'HTML',
-            message_thread_id: topicTujuan,
-        });
-        console.log('send berhasil · topic ' + topicTujuan + ' · id ' + pesanTerkirim.message_id);
-    } catch (err) {
-        console.log('send gagal · ' + perintah.name + ' · ' + (err.code || '') + ' ' + err.message);
-    }
-}
-
 // Dipanggil dari server.js saat bot start.
 module.exports = function pasangCommand({ bot, chatId, topics }) {
-    for (const perintah of daftarCommand) {
-        bot.onText(perintah.polaCocok, (pesan) => jalankan(bot, chatId, topics, perintah, pesan));
-    }
-    console.log('kompresor aktif · ' + daftarCommand.length + ' perintah terdaftar');
+  pasangModul({
+    bot,
+    chatId,
+    topics,
+    namaModul: 'kompresor',
+    labelTopik: 'kompresor',
+    daftarCommand,
+    buatLaporan: laporanKompresor,
+  });
 };
 
 // Dipakai untuk tes dari terminal, bukan untuk bot.

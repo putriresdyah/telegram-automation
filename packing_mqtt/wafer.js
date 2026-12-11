@@ -3,21 +3,26 @@
 // command memakai nama yang sama seperti laporan database
 // topic telegramnya satu (TOPIC_ID_WAFER)
 
+// Ambil library MQTT dan alat bantu modul.
 const mqtt = require('mqtt');
+const { pasangModul } = require('../alatModul');
 
+
+// Alamat broker MQTT diambil dari .env.
 const alamatBroker = process.env.MQTT_URL;
 
 // Data dianggap masih bagus selama 10 menit.
 const BATAS_DATA_LAMA = 10 * 60 * 1000;
 
-const daftarTopik = {
+// Alamat topik MQTT tiap line.
+const daftarTopikMqtt = {
   line1: process.env.MQTT_TOPIK_WAFER_LINE1,
   line2: process.env.MQTT_TOPIK_WAFERT_LINE2,
   line6: process.env.MQTT_TOPIK_WAFER_LINE6,
   line7: process.env.MQTT_TOPIK_WAFER_LINE7,
 };
 
-const daftarTopikAktif = Object.values(daftarTopik).filter(Boolean);
+const daftarTopikMqttAktif = Object.values(daftarTopikMqtt).filter(Boolean);
 
 // Tiap topik dilewati sekali kalau pesan pertamanya retain.
 const sudahDibaca = new Set();
@@ -42,28 +47,28 @@ let waktuData = {
 const daftarCommand = [
   {
     name: 'status_mesin_L1',
-    topic: 'wafer',
+    labelTopik: 'wafer',
     judul: 'STATUS MESIN WAFER L1',
     subjudul: '⚙️ Line 1 — Packing',
     jenis: 'line1',
   },
   {
     name: 'status_mesin_L2',
-    topic: 'wafer',
+    labelTopik: 'wafer',
     judul: 'STATUS MESIN WAFER L2',
     subjudul: '⚙️ Line 2 — Packing',
     jenis: 'line2',
   },
   {
     name: 'status_mesin_L6',
-    topic: 'wafer',
+    labelTopik: 'wafer',
     judul: 'STATUS MESIN WAFER L6',
     subjudul: '⚙️ Line 6 — Packing',
     jenis: 'line6',
   },
   {
     name: 'status_mesin_L7',
-    topic: 'wafer',
+    labelTopik: 'wafer',
     judul: 'STATUS MESIN WAFER L7',
     subjudul: '⚙️ Line 7 — Packing',
     jenis: 'line7',
@@ -74,26 +79,39 @@ const daftarCommand = [
 // Fungsi kecil ditaruh dulu.
 // ==========================================================
 
+// Pastikan nilai jadi angka, kalau tidak valid pakai 0.
 function angkaAman(nilai) {
   const angka = Number(nilai);
   return Number.isFinite(angka) ? angka : 0;
 }
 
+// Format jam dengan 2 angka desimal.
 function formatJam(nilai) {
   const angka = Number(nilai);
   return (Number.isFinite(angka) ? angka : 0).toFixed(2);
 }
 
+// Format counter dengan pemisah ribuan.
 function formatCounter(nilai) {
   return angkaAman(nilai).toLocaleString('id-ID');
 }
 
-function labelNyala(nilai) {
-  if (nilai === true) return '🟢 Nyala';
-  if (nilai === false) return '🔴 Mati';
-  return '⚪ -';
+// Cek apakah nilai menunjukkan mesin menyala.
+function statusNyala(nilai) {
+  if (nilai === true || nilai === 1) return true;
+  if (nilai === false || nilai === 0 || nilai == null) return false;
+
+  const teks = String(nilai).trim().toUpperCase();
+  return teks === '1' || teks === 'TRUE' || teks === 'ON' ||
+    teks === 'RUN' || teks === 'RUNNING' || teks === 'NYALA';
 }
 
+// Teks status nyala/mati untuk mesin.
+function labelNyala(nilai) {
+  return statusNyala(nilai) ? '🟢 Nyala' : '🔴 Mati';
+}
+
+// Nama line yang enak dibaca.
 function namaJenis(jenis) {
   if (jenis === 'line1') return 'Line 1';
   if (jenis === 'line2') return 'Line 2';
@@ -101,6 +119,7 @@ function namaJenis(jenis) {
   return 'Line 7';
 }
 
+// Cek apakah data masih baru (belum lewat 10 menit).
 function dataMasihBerlaku(jenis) {
   const waktuPakai = waktuData[jenis];
   if (waktuPakai == null) {
@@ -109,8 +128,9 @@ function dataMasihBerlaku(jenis) {
   return Date.now() - waktuPakai <= BATAS_DATA_LAMA;
 }
 
+// Cari line dari topik MQTT yang masuk.
 function cariJenis(topik) {
-  for (const [jenis, alamat] of Object.entries(daftarTopik)) {
+  for (const [jenis, alamat] of Object.entries(daftarTopikMqtt)) {
     if (alamat === topik) {
       return jenis;
     }
@@ -118,6 +138,7 @@ function cariJenis(topik) {
   return null;
 }
 
+// Lewati pesan lama (retain) saat pertama kali menyambung.
 function lewatiDataLama(topik, packet) {
   const baruPertamaKali = sudahDibaca.has(topik) === false;
   sudahDibaca.add(topik);
@@ -129,6 +150,7 @@ function lewatiDataLama(topik, packet) {
   return false;
 }
 
+// Urutkan nama mesin secara alami (A1, A2, A10).
 function urutMesinAlami(daftar) {
   return [...daftar].sort((a, b) =>
     String(a.nama || a.machine || '').localeCompare(String(b.nama || b.machine || ''), undefined, {
@@ -142,6 +164,7 @@ function urutMesinAlami(daftar) {
 // Normalisasi payload.
 // ==========================================================
 
+// Rapikan data mentah Line 1.
 function normalLine1(data) {
   const a1 = data.status_a1_l1 || {};
   const a2 = data.status_a2_l1 || {};
@@ -158,6 +181,7 @@ function normalLine1(data) {
   };
 }
 
+// Rapikan data mentah Line 2.
 function normalLine2(data) {
   const b1 = data.packing_status_b1_l2 || {};
   const b2 = data.packing_status_b2_l2 || {};
@@ -178,6 +202,7 @@ function normalLine2(data) {
   };
 }
 
+// Rapikan data mentah Line 6 dan Line 7.
 function normalLineMesin(data, kunciCounter) {
   const mesin = Array.isArray(data.machines)
     ? data.machines.map((item) => ({
@@ -193,6 +218,7 @@ function normalLineMesin(data, kunciCounter) {
   };
 }
 
+// Pilih perapian data sesuai line.
 function normalData(jenis, data) {
   if (jenis === 'line1') return normalLine1(data);
   if (jenis === 'line2') return normalLine2(data);
@@ -200,6 +226,7 @@ function normalData(jenis, data) {
   return normalLineMesin(data, 'counter_l7');
 }
 
+// Ringkasan singkat data line untuk log.
 function ringkasanLine(jenis) {
   const data = dataLine[jenis];
   if (data == null) {
@@ -243,11 +270,11 @@ function hubungkanMqtt() {
   klienMqtt.on('connect', () => {
     console.log('mqtt wafer packing terhubung');
 
-    klienMqtt.subscribe(daftarTopikAktif, (err) => {
+    klienMqtt.subscribe(daftarTopikMqttAktif, (err) => {
       if (err) {
         console.log('gagal berlangganan wafer packing: ' + err.message);
       } else {
-        console.log('wafer packing mendengarkan: ' + daftarTopikAktif.join(', '));
+        console.log('wafer packing mendengarkan: ' + daftarTopikMqttAktif.join(', '));
       }
     });
   });
@@ -270,7 +297,8 @@ function hubungkanMqtt() {
   });
 }
 
-if (!alamatBroker || daftarTopikAktif.length === 0) {
+// Kalau alamat/topik belum diisi, jangan nyambung ke MQTT.
+if (!alamatBroker || daftarTopikMqttAktif.length === 0) {
   console.log('topik packing wafer belum diisi · perintah tetap aktif, data kosong');
 } else {
   hubungkanMqtt();
@@ -280,6 +308,7 @@ if (!alamatBroker || daftarTopikAktif.length === 0) {
 // Format laporan.
 // ==========================================================
 
+// Blok teks mesin lengkap dengan counter.
 function blokMesinDenganCounter(mesin) {
   return [
     '⚙️ Mesin ' + mesin.nama + ' — ' + labelNyala(mesin.status),
@@ -288,6 +317,7 @@ function blokMesinDenganCounter(mesin) {
   ].join('\n');
 }
 
+// Blok teks mesin tanpa counter.
 function blokMesinTanpaCounter(mesin) {
   return [
     '⚙️ Mesin ' + mesin.nama + ' — ' + labelNyala(mesin.status),
@@ -295,6 +325,7 @@ function blokMesinTanpaCounter(mesin) {
   ].join('\n');
 }
 
+// Susun laporan Line 1.
 function laporanLine1(perintah, data) {
   const baris = [
     '🏭 MAYORA | MONITORING MESIN',
@@ -316,6 +347,7 @@ function laporanLine1(perintah, data) {
   return baris.join('\n');
 }
 
+// Susun laporan Line 2.
 function laporanLine2(perintah, data) {
   const baris = [
     '🏭 MAYORA | MONITORING MESIN',
@@ -337,6 +369,7 @@ function laporanLine2(perintah, data) {
   return baris.join('\n');
 }
 
+// Susun laporan Line 6.
 function laporanLine6(perintah, data) {
   const baris = [
     '🏭 MAYORA | MONITORING MESIN',
@@ -356,6 +389,7 @@ function laporanLine6(perintah, data) {
   return baris.join('\n');
 }
 
+// Susun laporan Line 7.
 function laporanLine7(perintah, data) {
   const mesinUrut = urutMesinAlami(data.mesin);
 
@@ -377,9 +411,11 @@ function laporanLine7(perintah, data) {
   return baris.join('\n');
 }
 
+// Pilih laporan sesuai line yang diminta.
 function laporanWafer(perintah) {
   if (dataMasihBerlaku(perintah.jenis) === false) {
-    return '⚠️ Data mesin tidak ditemukan!';
+    const label = perintah.judul.replace('STATUS MESIN WAFER ', '');
+    return '⚠️ Data Wafer ' + label + ' tidak tersedia';
   }
 
   const data = dataLine[perintah.jenis];
@@ -394,39 +430,17 @@ function laporanWafer(perintah) {
 // Pola pesan Telegram dan pengiriman.
 // ==========================================================
 
-for (const perintah of daftarCommand) {
-  const namaAman = perintah.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  perintah.polaCocok = new RegExp('^\\s*' + namaAman + '\\s*$');
-}
-
-async function jalankan(bot, chatId, topics, perintah, pesan) {
-  const topicTujuan = Number(topics.wafer && topics.wafer.id);
-  const topicAsal = Number(pesan.message_thread_id);
-
-  if (Number(pesan.chat.id) !== Number(chatId) || topicAsal !== topicTujuan) {
-    console.log(perintah.name + ' diabaikan · topic tidak sesuai');
-    return;
-  }
-
-  const isiPesan = laporanWafer(perintah);
-
-  try {
-    const pesanTerkirim = await bot.sendMessage(chatId, isiPesan, {
-      parse_mode: 'HTML',
-      message_thread_id: topicTujuan,
-    });
-    console.log('send berhasil · topic ' + topicTujuan + ' · id ' + pesanTerkirim.message_id);
-  } catch (err) {
-    console.log('send gagal · ' + perintah.name + ' · ' + (err.code || '') + ' ' + err.message);
-  }
-}
-
 // Dipanggil dari server.js saat bot start.
 module.exports = function pasangCommand({ bot, chatId, topics }) {
-  for (const perintah of daftarCommand) {
-    bot.onText(perintah.polaCocok, (pesan) => jalankan(bot, chatId, topics, perintah, pesan));
-  }
-  console.log('packing wafer aktif · ' + daftarCommand.length + ' perintah terdaftar');
+  pasangModul({
+    bot,
+    chatId,
+    topics,
+    namaModul: 'packing wafer',
+    labelTopik: 'wafer',
+    daftarCommand,
+    buatLaporan: laporanWafer,
+  });
 };
 
 // Dipakai untuk tes dari terminal, bukan untuk bot.
